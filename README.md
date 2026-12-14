@@ -1,27 +1,21 @@
-# دفتر — Daftar (Pharmacy Reports)
+# دفتر — Daftar | Pharmacy reports
 
-A browser-only (offline-capable) Arabic RTL app that turns pharmacy dispensing sheets (Excel/CSV) into ledger reports: movement, yearly inventory, balance, printed pages, drug groups, average prices, source rows and moving-average cost. It prints onto A4 ledger forms and exports to XLSX, ZIP or CSV. All data stays in the browser's IndexedDB.
+Static Arabic RTL workspace based on the production bundle of https://github.com/datakid/daftar (82d1521). This project contains the app, not the upstream build tools. Open `/index.html` via a static HTTP server. No public deployment configured.
 
-## Build
-`sh build.sh` builds a single file, `dist/daftar.html`, from `src/daftar.html`, `src/css/daftar.css` and `src/js/*.js` (joined in filename order). It then copies `xlsx.full.min.js`, `jszip.min.js` and the fonts into `dist/`.
+## Workspace
 
-`dev.html` is a **development harness only**. It loads the unbundled sources and has a `DEV_PRESET` demo hook. It is not part of the build.
+- Import Excel or CSV locally (25 MiB limit), paste tabular rows, download the Excel template, enter rows directly or explore sample data.
+- Original reporting, custom selectors, scope filters, grid, theme, settings, calibration and backups remain in index.html. Use تعديل البيانات to reach the source table, then the pencil next to a row ID or double-click a row. Ctrl+Enter saves row edits.
+- Print preview fits the viewport and can toggle to actual size. A4 print preparation uses batches. Calibration mode prints its own ruler.
+- Excel, ZIP and CSV exports. workbook-worker.js serializes single-workbook XLSX exports off the main thread with a synchronous fallback. XLSX and JSZip are local dependencies.
+- workspace.js, workspace.css and folder.svg provide the updated workspace. Keep those files and the five local fonts alongside index.html.
 
-## Structure
-- `src/daftar.html`: the app shell, with the top bar, report rail and main view
-- `src/css/daftar.css`: design tokens ("Lapis & Parchment" palette), components, print CSS
-- `src/js/00–26`: modules on the `PH.*` namespace (config, normalize, store, reports, matrix, query, importer, viewTable, viewEntry, print, exportPlan, exporter, selftest, app)
+## Storage and shortcuts
 
-## Entry points / shortcuts
-- `?selftest=1`: runs the self-test on load
-- Ctrl K opens the command palette. Ctrl F opens search. Alt 1–8 switches reports.
-- Ctrl P prints, Ctrl E exports, Ctrl , opens settings, Ctrl Z/Y undo/redo, Ctrl D fills down in the grid.
-- In the grid: arrow keys, Home/End, PgUp/PgDn, Enter to open or drill down, Esc.
+IndexedDB `daftar` stores meta, sourceRows, settings, calibration and rawImport. localStorage includes `daftar-theme` and `daftar-last-report`. No server upload. Browser storage is origin-specific: back up on the original origin before restoring elsewhere.
 
-## Storage
-IndexedDB `daftar`, with stores: meta, sourceRows, settings, calibration, rawImport. localStorage holds `daftar-theme` and `daftar-last-report`.
+Ctrl K commands, Ctrl F search, Alt 1–8 reports, Ctrl P print, Ctrl E export, Ctrl comma settings, Ctrl Z/Y undo/redo, Ctrl D fill down. `?selftest=1` triggers the upstream self-test.
 
-## Not yet implemented / next steps
-- Self-hosted woff2 fonts (smaller than ttf)
-- Inline cell editing in the grid
-- PWA manifest and service worker for installable offline use
+## Remaining checks
+
+Run the built-in tests, round-trip a representative workbook and backup, check keyboard and touch flows, and compare portrait and landscape output against physical forms before release. Large imports and sheet construction still use the main thread.
