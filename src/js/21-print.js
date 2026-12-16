@@ -326,7 +326,7 @@ PH.print = function() {
       };
     }
     var pagesResult = paginate.buildPagesFromBlocked(blockedRows, opts.rowsPerPage);
-    if (pagesResult.pages.length > 200 && !opts.largeConfirmed) {
+    if (!opts.ruler && pagesResult.pages.length > 200 && !opts.largeConfirmed) {
       return {
         pageCount: pagesResult.pages.length,
         needsConfirm: true
@@ -347,28 +347,45 @@ PH.print = function() {
       isFiltered: opts.isFiltered,
       hasFilledMoney: opts.hasFilledMoney
     });
-    pagesResult.pages.forEach(function(pageData) {
-      var pageEl = buildPageElement(pageData, geometry, opts.columns, opts.reportLabel, opts.orientation, calibratedGeo, totalField, opts.pharmacyProfile, opts.userProfile, pagesResult.pageCount);
-      printRoot.appendChild(pageEl);
-    });
+    var originalText = opts.trigger && opts.trigger.textContent;
+    if(opts.trigger) opts.trigger.disabled=true;
+    function release(){if(opts.trigger){opts.trigger.disabled=false;opts.trigger.textContent=originalText;}}
+    var pageIndex = 0;
+    async function compose(){
+      if(opts.ruler){printRoot.appendChild(buildCalibrationRulerPage(opts.calibration,opts.orientation));return;}
+      while(pageIndex<pagesResult.pages.length){
+        if(jobToken!==printJobToken || (opts.trigger && !opts.trigger.isConnected)){cleanup();return;}
+        var fragment=document.createDocumentFragment();
+        var deadline=performance.now()+12;
+        do {
+          fragment.appendChild(buildPageElement(pagesResult.pages[pageIndex++], geometry, opts.columns, opts.reportLabel, opts.orientation, calibratedGeo, totalField, opts.pharmacyProfile, opts.userProfile, pagesResult.pageCount));
+        } while(pageIndex<pagesResult.pages.length && performance.now()<deadline);
+        printRoot.appendChild(fragment);
+        if(opts.trigger)opts.trigger.textContent=pageIndex+' / '+pagesResult.pages.length;
+        await new Promise(function(done){setTimeout(done,0);});
+      }
+    }
     var previousTitle = document.title;
     document.title = (opts.reportLabel || "دفتر") + " — صفحة مطبوعة";
     var cleanedUp = false;
     var cleanup = function() {
       if (cleanedUp || jobToken !== printJobToken) return;
       cleanedUp = true;
+      release();
       printRoot.innerHTML = "";
       document.body.classList.remove("print-landscape");
       document.title = previousTitle;
       window.removeEventListener("afterprint", cleanup);
     };
     window.addEventListener("afterprint", cleanup);
-    var fontsReady = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
-    fontsReady.then(function() {
-      if (jobToken !== printJobToken) return;
+    var fontsReady = document.fonts ? Promise.allSettled(['11pt Amiri','bold 11pt Amiri','10pt "IBM Plex Sans Arabic"'].map(function(f){return document.fonts.load(f);})) : Promise.resolve();
+    Promise.all([compose(),fontsReady]).then(function(){
+      if(cleanedUp || jobToken!==printJobToken)return;
+      if(opts.trigger && !opts.trigger.isConnected){cleanup();return;}
+      release();
       window.print();
-      setTimeout(cleanup, 2e4);
-    });
+      setTimeout(cleanup,120000);
+    }).catch(function(){cleanup();if(opts.trigger)opts.trigger.textContent='تعذّرت الطباعة · إعادة المحاولة';});
     return pagesResult;
   }
   function buildCalibrationRulerPage(calibration, orientation) {

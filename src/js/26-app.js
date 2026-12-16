@@ -75,6 +75,10 @@ PH.app = function() {
   function switchReport(id) {
     var rep = cfg.REPORTS_BY_ID[id];
     if (!rep) return false;
+    if (!store.getSourceRows().length) {
+      showToast('استورد كشف الصرف أو جرّب بيانات تجريبية لعرض ' + rep.label);
+      return false;
+    }
     if (isReportDisabled(rep)) {
       showToast(disabledReportMessage(rep), false);
       return false;
@@ -1666,7 +1670,7 @@ PH.app = function() {
     var selected = 0;
     var listPop = null;
     function isCommandMode() {
-      return field.value.charAt(0) === ">";
+      return field.value.charAt(0) === '>' || !store.getSourceRows().length;
     }
     function closeList() {
       if (listPop && activeAnchoredPopover && activeAnchoredPopover.el === listPop) closeAnchoredPopover();
@@ -1675,20 +1679,22 @@ PH.app = function() {
     function runRowSearch() {
       clearTimeout(debounce);
       debounce = setTimeout(function() {
+        if(isCommandMode())return;
         state.queryState.searchText = field.value;
-        var tableArea = $("table-area");
-        if (tableArea) renderTableArea(tableArea);
+        var tableArea = $('table-area');
+        if (tableArea){updateMainChrome($('main-content'));renderTableArea(tableArea);renderAuditPanel(document.querySelector('.audit-panel'));}
       }, 120);
     }
     function renderCommandList() {
-      var q = norm.arabicNormalize(field.value.slice(1).trim());
+      var q = norm.arabicNormalize(field.value.replace(/^>/,'').trim());
       var all = commandPaletteItems();
       var filtered = !q ? all : all.filter(function(it) {
         return norm.arabicNormalize(it.label).indexOf(q) !== -1;
       });
       if (selected >= filtered.length) selected = Math.max(0, filtered.length - 1);
       function renderItems(pop) {
-        pop.innerHTML = "";
+        pop.innerHTML = '';
+        if(!filtered.length)pop.appendChild(el('div',{class:'command-palette__item text-soft'},[text('لا توجد نتائج')]));
         filtered.slice(0, 60).forEach(function(it, i) {
           var row = el("div", {
             role: "option",
@@ -1847,6 +1853,11 @@ PH.app = function() {
       render();
     });
     toolbar.appendChild(clearBtn);
+    var editSource = el('button',{id:'edit-source',class:'btn btn--secondary',type:'button'},[text('تعديل البيانات')]);
+    editSource.onclick = function(){switchReport('sourceRows');};
+    var addSource = el('button',{class:'btn btn--primary',type:'button'},[text('+ إضافة صف')]);
+    addSource.onclick = openGuidedFormOverlay;
+    toolbar.append(editSource,addSource);
     head.appendChild(toolbar);
     container.appendChild(head);
     container.appendChild(el("div", {
@@ -1895,6 +1906,7 @@ PH.app = function() {
       title.appendChild(reportIconEl(state.activeReportId, "icon"));
       title.appendChild(text(repDef ? repDef.label : ""));
     }
+    container.querySelector('#edit-source').style.display = state.activeReportId === 'sourceRows' ? 'none' : '';
     var crumb = container.querySelector("#scope-crumb");
     if (crumb) scopeChipsInto(crumb);
     var customized = isViewCustomized();
@@ -1937,7 +1949,7 @@ PH.app = function() {
     }, [ text("تعديل صف مصدر") ]));
     panel.appendChild(el("div", {
       class: "fs-caption text-soft"
-    }, [ text("النقر المزدوج على أي صف يفتح هذا المحرر. المعرّف ثابت ولا يتغير.") ]));
+    }, [ text("عدّل الحقول ثم اضغط على حفظ التعديل أو Ctrl + Enter. تُحدّث التقارير تلقائيًا.") ]));
     var form = el("div", {
       style: "display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:var(--sp-3);"
     });
@@ -1983,13 +1995,21 @@ PH.app = function() {
     }, [ text("إلغاء") ]);
     actions.appendChild(saveBtn);
     actions.appendChild(cancelBtn);
+    panel.classList.add('row-editor');
     panel.appendChild(actions);
     overlay.appendChild(panel);
     registerDialog(overlay);
+    panel.querySelectorAll('.field').forEach(function(field,i){
+      var input = field.querySelector('input,button,[role=combobox]');
+      if(input){input.id = input.id || 'edit-field-'+i;field.querySelector('label').htmlFor = input.id;}
+    });
+    panel.addEventListener('keydown',function(e){if ((e.metaKey||e.ctrlKey)&&e.key==='Enter'){e.preventDefault();saveBtn.click();}});
     cancelBtn.addEventListener("click", function() {
       removeDialog(overlay);
     });
     saveBtn.addEventListener("click", function() {
+      var invalid = Array.from(panel.querySelectorAll('input')).find(function(input){return input.validity.badInput;});
+      if(invalid){invalid.focus();showToast('تحقق من القيمة الرقمية');return;}
       var next = Object.assign({}, original, {
         __raw: Object.assign({}, original.__raw || {})
       });
@@ -2463,6 +2483,9 @@ PH.app = function() {
     });
     panel.appendChild(zone.node);
     panel.appendChild(zone.input);
+    var templateLink = el('button', {class:'btn btn--secondary',type:'button'},[text('تحميل نموذج Excel فارغ مع دليل الأعمدة')]);
+    templateLink.onclick = downloadTemplate;
+    panel.appendChild(templateLink);
     var row = el("div", {
       class: "row",
       style: "justify-content:flex-end; gap:var(--sp-2);"
@@ -2542,7 +2565,7 @@ PH.app = function() {
     wrap.appendChild(PH.dom.trustedSvg("div", {
       class: "empty-hero__privacy"
     }, '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg><span>محلي بالكامل. لا شيء يغادر الجهاز.</span>'));
-    return wrap;
+    return prepareWorkspace(wrap, zone, templateBtn, addBtn, sampleBtn);
   }
   function decodeTextBuffer(buffer) {
     if (typeof TextDecoder === "undefined") return String(buffer || "");
@@ -2565,7 +2588,12 @@ PH.app = function() {
       return;
     }
     var ext = importer.fileExtensionOf(file.name);
+    if(!file.size || !['xlsx','xls','xlsm','csv'].includes(ext.toLowerCase())){showToast('اختر ملف Excel أو CSV غير فارغ',false);return;}
+    var pending = document.querySelector('.landing .choose');
+    var previous = pending && pending.innerHTML;
+    if(pending) pending.textContent='جارٍ قراءة الملف…';
     var reader = new FileReader;
+    reader.onloadend=function(){if(pending) pending.innerHTML=previous;};
     reader.onload = function() {
       try {
         var wb;
@@ -3355,7 +3383,8 @@ PH.app = function() {
     var settings = resolveSettings(state.activeReportId);
     var outputRows = outputRowsFor(sheet, repDef);
     var printColumns = visibleColumnsFor(repDef.id, cfg.printableColumns(repDef.columns));
-    var isFilteredForDisplay = hasActiveFilterOrSearch();
+    var isFilteredForDisplay = state.applyToPrintExport && hasActiveFilterOrSearch();
+    if(!outputRows.length || !printColumns.length){showToast('لا توجد بيانات ظاهرة للطباعة',false);return;}
     var reportLabel = repDef.label + activeScopeSuffix() + (isFilteredForDisplay ? " (مصفّى)" : "");
     var orientation = settings.printOrientation || "portrait";
     var largePreviewConfirmed = false;
@@ -3390,6 +3419,19 @@ PH.app = function() {
     var calibrateBtn = toolbar.children[1];
     var orientationBtn = toolbar.children[2];
     var printBtn = toolbar.children[3];
+    var scaleBtn = el('button',{class:'btn btn--secondary',type:'button'},[text('100%')]);
+    var pageInfo = el('span',{class:'fs-caption text-soft',role:'status'});
+    toolbar.insertBefore(scaleBtn,printBtn);
+    toolbar.insertBefore(pageInfo,printBtn);
+    var fit = true;
+    function resizePaper(){
+      var paperWidth = (orientation==='portrait'?210:297)*96/25.4;
+      var scale = fit ? Math.min(1,Math.max(.12,(previewContainer.clientWidth-36)/paperWidth)) : 1;
+      previewContainer.style.setProperty('--paper-scale',scale);
+      scaleBtn.textContent = fit ? '100%' : 'ملاءمة العرض';
+      scaleBtn.title = 'حجم المعاينة: '+Math.round(scale*100)+'%';
+    }
+    scaleBtn.onclick=function(){fit=!fit;resizePaper();};
     var body = el("div", {
       style: "flex:1; display:flex; overflow:hidden;"
     });
@@ -3400,18 +3442,29 @@ PH.app = function() {
       class: "panel-2",
       style: "width:280px; margin:var(--sp-4); display:none; flex-direction:column; gap:var(--sp-3); overflow:auto;"
     });
+    previewContainer.className='paper-stage';
+    body.className='paper-body';
+    calPanel.classList.add('calibration');
     body.appendChild(previewContainer);
     body.appendChild(calPanel);
+    var paperObserver = new ResizeObserver(resizePaper);
+    paperObserver.observe(previewContainer);
     overlay.appendChild(toolbar);
     overlay.appendChild(body);
     registerDialog(overlay, {
       onClose: function() {
+        paperObserver.disconnect();
         PH.print.clearMeasureCache();
         if (previewContainer.__pageObserver) previewContainer.__pageObserver.disconnect();
       }
     });
     function refreshPreview() {
+      if(!overlay.isConnected)return;
+      resizePaper();
+      printBtn.textContent = showingRuler ? 'طباعة المعايرة' : 'طباعة';
+      pageInfo.textContent='A4';
       if (showingRuler) {
+        if(previewContainer.__pageObserver)previewContainer.__pageObserver.disconnect();
         previewContainer.innerHTML = "";
         var shell = el("div", {
           class: "print-preview-shell"
@@ -3436,6 +3489,7 @@ PH.app = function() {
           userProfile: state.userProfile
         };
         var result = PH.print.renderPreview(previewContainer, outputRows, previewOpts);
+        if(result && result.pageCount)pageInfo.textContent='A4 · '+result.pageCount+' صفحة · '+outputRows.length+' صف';
         if (result && result.needsConfirm) {
           confirmDialog({
             message: "هذا التقرير يحتوي على " + result.pageCount + " صفحة، وقد يستغرق عرضها وقتًا طويلاً. هل تريد المتابعة؟",
@@ -3565,6 +3619,8 @@ PH.app = function() {
     });
     function runPrintJobWithConfirm(largeConfirmed, geometryConfirmed) {
       var result = PH.print.runPrintJob(outputRows, {
+        ruler:showingRuler,
+        trigger:printBtn,
         rowsPerPage: settings.rowsPerPage || 24,
         columns: printColumns,
         reportLabel,
@@ -3984,15 +4040,15 @@ PH.app = function() {
       style: "position:fixed; inset:0; z-index:80; background:var(--scrim); display:flex; align-items:center; justify-content:center; padding:var(--sp-6);"
     });
     var panel = el("div", {
-      class: "panel-2",
-      style: "width:min(760px, 100%); max-height:90vh; display:flex; flex-direction:column; padding:0;"
+      class: "panel-2 export-studio",
+      style: "width:min(880px, 100%); max-height:90dvh; display:flex; flex-direction:column; padding:0;"
     });
     var header = el("div", {
       style: "display:flex; align-items:center; justify-content:space-between; padding:var(--sp-4); border-bottom:1px solid var(--line);"
     });
     header.appendChild(el("div", {
       class: "fs-title"
-    }, [ text("تصدير") ]));
+    }, [ text("تصدير التقارير") ]));
     var headerCloseBtn = el("button", {
       class: "btn btn--ghost btn--icon",
       type: "button",
@@ -4397,7 +4453,8 @@ PH.app = function() {
       buildBody();
       fadeRefresh(body);
       var n = sheetCountEstimate();
-      footerSummary.textContent = plan.reports.length + " تقرير × حتى " + n + " ورقة";
+      footerSummary.textContent = plan.reports.length + ' تقرير · حتى ' + n + ' ورقة';
+      exportBtn.textContent = 'تصدير ' + (plan.layout==='zip'?'ZIP':plan.layout==='csv'?'CSV':'Excel');
       var planOk = PH.exportPlan.validatePlan(exportContractPlan()).ok;
       exportBtn.disabled = !plan.reports.length || !onlyPages() && !plan.slices.length || !planOk;
     }
@@ -4512,7 +4569,7 @@ PH.app = function() {
         onProgress: function(done, total, percent) {
           var pct = percent !== undefined ? percent : total ? done / total * 100 : 0;
           progressFillEl.style.width = Math.max(0, Math.min(100, pct)) + "%";
-          progressCaptionEl.textContent = percent !== undefined ? "ضغط الملف… " + Math.round(percent) + "%" : done + " / " + total;
+          progressCaptionEl.textContent = percent !== undefined ? 'ضغط الملف… '+Math.round(percent)+'%' : done===total?'جارٍ تجهيز الملف للتنزيل…':'تجهيز الأوراق · '+done+' / '+total;
         }
       }).then(function(name) {
         store.saveSettings("meta", "exportPlan", plan).catch(function() {});
@@ -4520,9 +4577,10 @@ PH.app = function() {
         removeDialog(overlay);
         showToast("تم تصدير " + name);
       }).catch(function(err) {
-        body.style.display = "";
-        footer.style.display = "";
-        progressWrap.style.display = "none";
+        body.style.display = 'flex';
+        footer.style.display = 'flex';
+        progressWrap.style.display = 'none';
+        if(abortToken.cancelled){if(overlay.isConnected)showToast('أُلغي التصدير');return;}
         showToast("تعذّر التصدير: " + (err && err.message ? err.message : "خطأ غير معروف"), false);
       });
     }

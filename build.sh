@@ -1,6 +1,7 @@
 #!/bin/sh
 set -e
 mkdir -p dist
+cp src/workbook-worker.js dist/
 {
   sed -n '1,/<!--CSS-->/p' src/daftar.html | sed '$d'
   echo '<style>'; cat src/css/daftar.css; echo '</style>'

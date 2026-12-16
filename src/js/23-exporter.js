@@ -104,10 +104,12 @@ PH.exporter = function() {
         if (s.length > maxLen) maxLen = s.length;
       });
       return {
-        wch: Math.min(40, maxLen + 2)
+        wch: Math.max(12,Math.min(56,Math.ceil(maxLen*1.16)+4))
       };
     });
     ws["!cols"] = colWidths;
+    ws['!rows'] = [{hpt:26}];
+    ws['!margins'] = {left:.35,right:.35,top:.5,bottom:.5,header:.2,footer:.2};
     for (var r = 1; r <= rows.length; r++) {
       columns.forEach(function(c, ci) {
         var cellRef = XLSX.utils.encode_cell({
@@ -252,6 +254,28 @@ PH.exporter = function() {
           });
           try {
             if (opts.plan) appendProvenanceSheet(wb, opts.plan);
+            if(window.Worker && location.protocol!=='file:'){
+              var worker,watch;
+              function finish(){clearInterval(watch);if(worker)worker.terminate();}
+              function fallback(){
+                finish();
+                if(opts.abortToken && opts.abortToken.cancelled){reject(new Error('تم الإلغاء'));return;}
+                try{XLSX.writeFile(wb,fileName);resolve(fileName);}catch(error){reject(error);}
+              }
+              try{
+                worker=new Worker('workbook-worker.js');
+                worker.onerror=function(event){event.preventDefault();fallback();};
+                worker.onmessage=function(event){
+                  finish();
+                  if(opts.abortToken && opts.abortToken.cancelled){reject(new Error('تم الإلغاء'));return;}
+                  if(event.data.error){fallback();return;}
+                  try{downloadBlob(new Blob([event.data],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),fileName);resolve(fileName);}catch(error){reject(error);}
+                };
+                watch=setInterval(function(){if(opts.abortToken && opts.abortToken.cancelled){finish();reject(new Error('تم الإلغاء'));}},150);
+                worker.postMessage(wb);
+              }catch(error){fallback();}
+              return;
+            }
             XLSX.writeFile(wb, fileName);
           } catch (err) {
             reject(err);

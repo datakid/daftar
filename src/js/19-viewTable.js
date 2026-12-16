@@ -62,7 +62,7 @@ PH.viewTable = function() {
     bodyTable.style.position = "absolute";
     bodyTable.style.top = "0";
     bodyTable.style.width = "100%";
-    var columnWeights = cfg.COLUMN_WEIGHTS;
+    var columnWeights = window.matchMedia("(max-width: 740px)").matches ? Object.assign({}, cfg.COLUMN_WEIGHTS, { name: 1.6, unit: 0.8 }) : cfg.COLUMN_WEIGHTS;
     var totalWeight = state.columns.reduce(function(sum, col) {
       return sum + (columnWeights[col] || 1);
     }, 0);
@@ -75,6 +75,9 @@ PH.viewTable = function() {
       });
       table.appendChild(group);
     }
+    var minTableWidth = Math.round(totalWeight * 92) + "px";
+    headerTable.style.minWidth = minTableWidth;
+    bodyTable.style.minWidth = minTableWidth;
     addColgroup(headerTable);
     addColgroup(bodyTable);
     var thead = el("thead");
@@ -524,6 +527,11 @@ PH.viewTable = function() {
             td.classList.add("cell--selected");
           }
           var display = formatCell(val, col);
+          if (col === 'id' && opts.onRowEdit) {
+            var edit = el('button',{type:'button',class:'edit-row','aria-label':'تعديل الصف '+display,title:'تعديل الصف'});
+            edit.innerHTML='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="2"><path d="M17 3l4 4L8 20l-5 1 1-5zM14 6l4 4"/></svg>';
+            td.appendChild(edit);
+          }
           td.appendChild(text(display));
           if (display && display.length > 14) td.title = td.title || display;
           tr.appendChild(td);
@@ -571,6 +579,8 @@ PH.viewTable = function() {
       });
     }
     tbody.addEventListener("click", function(e) {
+      var edit = e.target.closest('.edit-row');
+      if(edit){e.stopPropagation();activateRow(rowAt(Number(edit.closest('td').dataset.rowIndex)));return;}
       var deleteBtn = e.target.closest && e.target.closest("[data-row-delete]");
       if (deleteBtn) {
         e.stopPropagation();
