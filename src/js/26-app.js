@@ -1855,7 +1855,7 @@ PH.app = function() {
     toolbar.appendChild(clearBtn);
     var editSource = el('button',{id:'edit-source',class:'btn btn--secondary',type:'button'},[text('تعديل البيانات')]);
     editSource.onclick = function(){switchReport('sourceRows');};
-    var addSource = el('button',{class:'btn btn--primary',type:'button'},[text('+ إضافة صف')]);
+    var addSource = el('button',{class:'btn btn--secondary',type:'button'},[text('+ إضافة صف')]);
     addSource.onclick = openGuidedFormOverlay;
     toolbar.append(editSource,addSource);
     head.appendChild(toolbar);

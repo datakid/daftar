@@ -64,18 +64,18 @@ PH.viewTable = function() {
     bodyTable.style.width = "100%";
     var columnWeights = window.matchMedia("(max-width: 740px)").matches ? Object.assign({}, cfg.COLUMN_WEIGHTS, { name: 1.6, unit: 0.8 }) : cfg.COLUMN_WEIGHTS;
     var totalWeight = state.columns.reduce(function(sum, col) {
-      return sum + (columnWeights[col] || 1);
+      return sum + Math.max(columnWeights[col] || 1, 1.15);
     }, 0);
     function addColgroup(table) {
       var group = el("colgroup");
       state.columns.forEach(function(col) {
         group.appendChild(el("col", {
-          style: "width:" + ((columnWeights[col] || 1) / totalWeight * 100).toFixed(3) + "%;"
+          style: "width:" + (Math.max(columnWeights[col] || 1, 1.15) / totalWeight * 100).toFixed(3) + "%;"
         }));
       });
       table.appendChild(group);
     }
-    var minTableWidth = Math.round(totalWeight * 92) + "px";
+    var minTableWidth = Math.round(totalWeight * 96) + "px";
     headerTable.style.minWidth = minTableWidth;
     bodyTable.style.minWidth = minTableWidth;
     addColgroup(headerTable);
